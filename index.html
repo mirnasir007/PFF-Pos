@@ -261,7 +261,7 @@
               <!-- Updated ID here to avoid conflict with Transfer Module -->
               <input type="text" class="form-control" id="pcSkuInput" placeholder="SKU" oninput="handleSkuAutoScan(event)" onkeydown="handleSkuEnter(event)">
             </div>
-            <div class="col-md-3">
+            <div class="col-md-2">
               <label class="form-label">Barcode</label>
               <input type="text" class="form-control bg-light" id="fullBarcode" readonly placeholder="Auto Barcode">
             </div>
@@ -276,6 +276,10 @@
             <div class="col-md-1">
               <label class="form-label" style="font-size: 13px;">New MRP</label>
               <input type="number" class="form-control" id="newMrp" onkeypress="handleMrpEnter(event)">
+            </div>
+            <div class="col-md-1">
+              <label class="form-label" style="font-size: 13px;">Barcode Qty</label>
+              <input type="number" class="form-control" id="priceBarcodeQty" min="1" step="1" value="1" onkeypress="handleMrpEnter(event)">
             </div>
             <div class="col-md-1">
               <button class="btn btn-primary w-100" onclick="addToList()">Add</button>
@@ -1187,6 +1191,7 @@
     
     // Dashboard & Others
     var priceChangeItems = [];
+    var priceChangeBarcodeQtys = {};
     let currentPriceChangeCpu = 0;
     let currentProductPage = 1;
     let totalProducts = 0;
@@ -1357,12 +1362,13 @@
       return null;
     }
 
-    function showPriceBarcodePrompt(items) {
+    function showPriceBarcodePrompt(items, barcodeQtys = {}) {
       pendingPriceBarcodeItems = items.map(item => ({
         baseSku: item.PRODUCT_CODE,
         barcode: item.SAL_BARCODE,
         name: item.DISPLAY_NAME,
-        price: Number(item.MRP)
+        price: Number(item.MRP),
+        quantity: Number(barcodeQtys[String(item.PRODUCT_CODE || "").trim().toUpperCase()]) || 1
       }));
       bootstrap.Modal.getOrCreateInstance(document.getElementById('priceBarcodePromptModal')).show();
     }
@@ -1417,7 +1423,7 @@
           const qtyInput = document.createElement('input');
           qtyInput.type = 'number';
           qtyInput.min = '1';
-          qtyInput.value = '1';
+          qtyInput.value = String(item.quantity);
           qtyInput.className = 'form-control text-center';
           qtyInput.setAttribute('data-price-barcode-qty', String(index));
           qtyCell.appendChild(qtyInput);
@@ -1755,6 +1761,7 @@
       var name = document.getElementById('prodName').value;
       var oldPrice = document.getElementById('currentPrice').value;
       var newPrice = document.getElementById('newMrp').value;
+      var barcodeQty = Number(document.getElementById('priceBarcodeQty').value);
       var cpu = currentPriceChangeCpu;
 
       var normalizedSku = String(baseSku).trim().toUpperCase();
@@ -1766,6 +1773,7 @@
       }
 
       if(!newPrice || !fullBarcode || !Number.isFinite(cpu)) { showCustomAlert("Please fetch product and enter new MRP!", "Warning"); return; }
+      if(!Number.isInteger(barcodeQty) || barcodeQty < 1) { showCustomAlert("Barcode Qty must be a whole number of at least 1.", "Warning"); return; }
 
       priceChangeItems.push({
          "CIRCULAR_NAME": "Price Change",
@@ -1782,6 +1790,7 @@
          "STORE_CODE": "",
          "WSP": 0, "PRV_WSP": 0, "PRICE1": 0, "PRV_PRICE1": 0, "PRICE2": 0, "PRV_PRICE2": 0, "PRICE3": 0, "PRV_PRICE3": 0, "PRICE4": 0, "PRV_PRICE4": 0
       });
+      priceChangeBarcodeQtys[normalizedSku] = barcodeQty;
 
       renderTable();
       document.getElementById('pcSkuInput').value = '';
@@ -1789,6 +1798,7 @@
       document.getElementById('prodName').value = '';
       document.getElementById('currentPrice').value = '';
       document.getElementById('newMrp').value = '';
+      document.getElementById('priceBarcodeQty').value = '1';
       currentPriceChangeCpu = 0;
       document.getElementById('pcSkuInput').focus();
     }
@@ -1802,7 +1812,9 @@
     }
 
     function removeItem(index) {
+      var removedSku = String(priceChangeItems[index].PRODUCT_CODE || '').trim().toUpperCase();
       priceChangeItems.splice(index, 1);
+      delete priceChangeBarcodeQtys[removedSku];
       renderTable();
     }
 
@@ -1836,11 +1848,12 @@
          if(res.success) {
            if (res.applied) {
              rememberUpdatedBarcodePrices(priceChangeItems);
-             showPriceBarcodePrompt(priceChangeItems);
+             showPriceBarcodePrompt(priceChangeItems, priceChangeBarcodeQtys);
            } else {
              showCustomAlert(res.message, "Notice");
            }
            priceChangeItems = [];
+           priceChangeBarcodeQtys = {};
            renderTable();
          } else {
            showCustomAlert(res.message, "Error");

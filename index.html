@@ -1735,6 +1735,14 @@
       var newPrice = document.getElementById('newMrp').value;
       var cpu = currentPriceChangeCpu;
 
+      var normalizedSku = String(baseSku).trim().toUpperCase();
+      if (priceChangeItems.some(function(item) {
+        return String(item.PRODUCT_CODE).trim().toUpperCase() === normalizedSku;
+      })) {
+        showCustomAlert("Already Listed!", "Notice");
+        return;
+      }
+
       if(!newPrice || !fullBarcode || !Number.isFinite(cpu)) { showCustomAlert("Please fetch product and enter new MRP!", "Warning"); return; }
 
       priceChangeItems.push({

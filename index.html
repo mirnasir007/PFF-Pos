@@ -1704,7 +1704,8 @@
     function calculateNewMrp(currentPrice) {
       var price = Number(currentPrice);
       if (!Number.isFinite(price)) return '';
-      return (Math.round((price * 1.12 + Number.EPSILON) * 100) / 100).toFixed(2);
+      var adjustedPrice = Math.round((price * 1.12 + Number.EPSILON) * 100) / 100;
+      return String(Math.ceil(adjustedPrice / 50) * 50);
     }
 
     function handleSkuAutoScan(event) {

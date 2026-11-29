@@ -259,7 +259,7 @@
             <div class="col-md-2">
               <label class="form-label">SKU</label>
               <!-- Updated ID here to avoid conflict with Transfer Module -->
-              <input type="text" class="form-control" id="pcSkuInput" placeholder="SKU" onkeypress="handleSkuEnter(event)">
+              <input type="text" class="form-control" id="pcSkuInput" placeholder="SKU" oninput="handleSkuAutoScan(event)" onkeydown="handleSkuEnter(event)">
             </div>
             <div class="col-md-3">
               <label class="form-label">Barcode</label>
@@ -1693,31 +1693,53 @@
       }
     }
 
+    let pcSkuScanTimer = null;
+
+    function calculateNewMrp(currentPrice) {
+      var price = Number(currentPrice);
+      if (!Number.isFinite(price)) return '';
+      return (Math.round((price * 1.12 + Number.EPSILON) * 100) / 100).toFixed(2);
+    }
+
+    function handleSkuAutoScan(event) {
+      if (event.isComposing) return;
+
+      clearTimeout(pcSkuScanTimer);
+      pcSkuScanTimer = setTimeout(function() {
+        fetchPriceChangeProduct(document.getElementById('pcSkuInput').value);
+      }, 300);
+    }
+
     function handleSkuEnter(event) {
       if(event.key === 'Enter') {
         event.preventDefault();
-        var baseSku = document.getElementById('pcSkuInput').value;
-        if(baseSku === '') return;
-        
-        var u = localStorage.getItem('posUser');
-        var p = localStorage.getItem('posAuth');
-        
-        gasRun('findProductBySku', [u, p, baseSku]).then(function(res) {
-          if(res.success) {
-             document.getElementById('pcSkuInput').value = res.baseSku || baseSku;
-             document.getElementById('fullBarcode').value = res.barcode;
-             document.getElementById('prodName').value = res.name;
-             document.getElementById('currentPrice').value = res.price;
-             currentPriceChangeCpu = Number(res.cpu);
-             document.getElementById('newMrp').focus();
-          } else {
-             showCustomAlert(res.message, "Notice");
-          }
-        }).catch(function(err) {
-           showCustomAlert(err.message, "Error");
-        });
+        clearTimeout(pcSkuScanTimer);
+        fetchPriceChangeProduct(document.getElementById('pcSkuInput').value);
       }
+    }
 
+    function fetchPriceChangeProduct(baseSku) {
+      baseSku = String(baseSku || '').trim();
+      if(baseSku === '') return;
+      
+      var u = localStorage.getItem('posUser');
+      var p = localStorage.getItem('posAuth');
+      
+      gasRun('findProductBySku', [u, p, baseSku]).then(function(res) {
+        if(res.success) {
+           document.getElementById('pcSkuInput').value = res.baseSku || baseSku;
+           document.getElementById('fullBarcode').value = res.barcode;
+           document.getElementById('prodName').value = res.name;
+           document.getElementById('currentPrice').value = res.price;
+           document.getElementById('newMrp').value = calculateNewMrp(res.price);
+           currentPriceChangeCpu = Number(res.cpu);
+           document.getElementById('newMrp').focus();
+        } else {
+           showCustomAlert(res.message, "Notice");
+        }
+      }).catch(function(err) {
+         showCustomAlert(err.message, "Error");
+      });
     }
 
     function handleMrpEnter(event) {
@@ -2531,6 +2553,7 @@
               document.getElementById('singlePcFullBarcodeDisp').innerText = res.barcode;
 
               document.getElementById('singlePcContent').style.display = 'block';
+              document.getElementById('singlePcNewMrp').value = calculateNewMrp(res.price);
               updateSinglePcStoreCount();
               
               setTimeout(() => { document.getElementById('singlePcNewMrp').focus(); }, 300);

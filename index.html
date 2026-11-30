@@ -271,7 +271,10 @@
             </div>
             <div class="col-md-2">
               <label class="form-label">Current Price</label>
-              <input type="number" class="form-control bg-light" id="currentPrice" readonly>
+              <div class="input-group flex-nowrap">
+                <input type="number" class="form-control bg-light" id="currentPrice" readonly style="min-width: 70px;">
+                <button type="button" class="btn btn-warning btn-sm fw-bold d-none" id="alreadyChangedBtn" onclick="addAlreadyChangedToList()" title="Price already changed. Click to add for barcode print only (no price change)." style="font-size: 11px; line-height: 1.1; white-space: normal;">Already Changed</button>
+              </div>
             </div>
             <div class="col-md-1">
               <label class="form-label" style="font-size: 13px;">New MRP</label>
@@ -289,7 +292,7 @@
 
         <div class="card card-custom p-4">
           <table class="table table-bordered text-center">
-            <thead class="table-light"><tr><th>SKU</th><th>Barcode</th><th>Product Name</th><th>Old Price</th><th>New Price</th><th>Action</th></tr></thead>
+            <thead class="table-light"><tr><th>SKU</th><th>Barcode</th><th>Product Name</th><th>Old Price</th><th>New Price</th><th>Barcode Qty</th><th>Action</th></tr></thead>
             <tbody id="priceListTable"></tbody>
           </table>
           <div class="text-end mt-3">
@@ -1737,8 +1740,12 @@
            document.getElementById('pcSkuInput').value = res.baseSku || baseSku;
            document.getElementById('fullBarcode').value = res.barcode;
            document.getElementById('prodName').value = res.name;
-           document.getElementById('currentPrice').value = res.price;
-           document.getElementById('newMrp').value = calculateNewMrp(res.price);
+           var skuForCache = res.baseSku || baseSku;
+           var cachedPrice = getCachedBarcodePrice(skuForCache, res.barcode, baseSku);
+           var effectivePrice = (cachedPrice !== null) ? cachedPrice : res.price;
+           document.getElementById('currentPrice').value = effectivePrice;
+           document.getElementById('newMrp').value = calculateNewMrp(effectivePrice);
+           document.getElementById('alreadyChangedBtn').classList.toggle('d-none', cachedPrice === null);
            currentPriceChangeCpu = Number(res.cpu);
            document.getElementById('newMrp').focus();
         } else {
@@ -1756,12 +1763,25 @@
        }
     }
 
-    function addToList() {
+    function resetPriceChangeInputs() {
+      document.getElementById('pcSkuInput').value = '';
+      document.getElementById('fullBarcode').value = '';
+      document.getElementById('prodName').value = '';
+      document.getElementById('currentPrice').value = '';
+      document.getElementById('newMrp').value = '';
+      document.getElementById('priceBarcodeQty').value = '1';
+      document.getElementById('alreadyChangedBtn').classList.add('d-none');
+      currentPriceChangeCpu = 0;
+      document.getElementById('pcSkuInput').focus();
+    }
+
+    function addToList(printOnly) {
+      printOnly = (printOnly === true);
       var baseSku = document.getElementById('pcSkuInput').value;
       var fullBarcode = document.getElementById('fullBarcode').value;
       var name = document.getElementById('prodName').value;
       var oldPrice = document.getElementById('currentPrice').value;
-      var newPrice = document.getElementById('newMrp').value;
+      var newPrice = printOnly ? oldPrice : document.getElementById('newMrp').value;
       var barcodeQty = Number(document.getElementById('priceBarcodeQty').value);
       var cpu = currentPriceChangeCpu;
 
@@ -1773,7 +1793,7 @@
         return;
       }
 
-      if(!newPrice || !fullBarcode || !Number.isFinite(cpu)) { showCustomAlert("Please fetch product and enter new MRP!", "Warning"); return; }
+      if(!newPrice || !fullBarcode || !Number.isFinite(cpu)) { showCustomAlert(printOnly ? "Please fetch product first!" : "Please fetch product and enter new MRP!", "Warning"); return; }
       if(!Number.isInteger(barcodeQty) || barcodeQty < 1) { showCustomAlert("Barcode Qty must be a whole number of at least 1.", "Warning"); return; }
 
       priceChangeItems.push({
@@ -1789,27 +1809,63 @@
          "REF_CODE": null,
          "STATUS": "N",
          "STORE_CODE": "",
-         "WSP": 0, "PRV_WSP": 0, "PRICE1": 0, "PRV_PRICE1": 0, "PRICE2": 0, "PRV_PRICE2": 0, "PRICE3": 0, "PRV_PRICE3": 0, "PRICE4": 0, "PRV_PRICE4": 0
+         "WSP": 0, "PRV_WSP": 0, "PRICE1": 0, "PRV_PRICE1": 0, "PRICE2": 0, "PRV_PRICE2": 0, "PRICE3": 0, "PRV_PRICE3": 0, "PRICE4": 0, "PRV_PRICE4": 0,
+         "PRINT_ONLY": printOnly
       });
       priceChangeBarcodeQtys[normalizedSku] = barcodeQty;
 
       renderTable();
-      document.getElementById('pcSkuInput').value = '';
-      document.getElementById('fullBarcode').value = '';
-      document.getElementById('prodName').value = '';
-      document.getElementById('currentPrice').value = '';
-      document.getElementById('newMrp').value = '';
-      document.getElementById('priceBarcodeQty').value = '1';
-      currentPriceChangeCpu = 0;
-      document.getElementById('pcSkuInput').focus();
+      resetPriceChangeInputs();
+    }
+
+    // "Already Changed" trick button: add with the Current Price, no price change, barcode print only
+    function addAlreadyChangedToList() {
+      addToList(true);
     }
 
     function renderTable() {
       var html = '';
       priceChangeItems.forEach(function(item, index) {
-        html += `<tr><td>${item.PRODUCT_CODE}</td><td>${item.SAL_BARCODE}</td><td>${item.DISPLAY_NAME}</td><td>${item.PRV_MRP}</td><td>${item.MRP}</td><td><button class="btn btn-sm btn-danger" onclick="removeItem(${index})">X</button></td></tr>`;
+        var key = String(item.PRODUCT_CODE || '').trim().toUpperCase();
+        var qty = priceChangeBarcodeQtys[key] || 1;
+        var newPriceCell = item.PRINT_ONLY
+          ? `${escapeProductHtml(item.MRP)} <span class="badge bg-warning text-dark ms-1" title="Price will not be changed. Barcode print only.">Print Only</span>`
+          : escapeProductHtml(item.MRP);
+        html += `<tr${item.PRINT_ONLY ? ' class="table-warning"' : ''}>
+          <td>${escapeProductHtml(item.PRODUCT_CODE)}</td>
+          <td>${escapeProductHtml(item.SAL_BARCODE)}</td>
+          <td>${escapeProductHtml(item.DISPLAY_NAME)}</td>
+          <td>${escapeProductHtml(item.PRV_MRP)}</td>
+          <td>${newPriceCell}</td>
+          <td>
+            <div class="input-group input-group-sm flex-nowrap mx-auto" style="width: 130px;">
+              <button class="btn btn-outline-secondary" type="button" onclick="changeListBarcodeQty(${index}, -1)">&minus;</button>
+              <input type="number" class="form-control text-center" min="1" step="1" value="${qty}" onchange="setListBarcodeQty(${index}, this.value)">
+              <button class="btn btn-outline-secondary" type="button" onclick="changeListBarcodeQty(${index}, 1)">+</button>
+            </div>
+          </td>
+          <td><button class="btn btn-sm btn-danger" onclick="removeItem(${index})">X</button></td>
+        </tr>`;
       });
       document.getElementById('priceListTable').innerHTML = html;
+    }
+
+    function changeListBarcodeQty(index, delta) {
+      var item = priceChangeItems[index];
+      if (!item) return;
+      var key = String(item.PRODUCT_CODE || '').trim().toUpperCase();
+      var next = (priceChangeBarcodeQtys[key] || 1) + delta;
+      priceChangeBarcodeQtys[key] = next < 1 ? 1 : next;
+      renderTable();
+    }
+
+    function setListBarcodeQty(index, value) {
+      var item = priceChangeItems[index];
+      if (!item) return;
+      var key = String(item.PRODUCT_CODE || '').trim().toUpperCase();
+      var qty = parseInt(value, 10);
+      priceChangeBarcodeQtys[key] = (Number.isInteger(qty) && qty >= 1) ? qty : 1;
+      renderTable();
     }
 
     function removeItem(index) {
@@ -1820,19 +1876,37 @@
     }
 
     function applyPriceChanges() {
+      if(priceChangeItems.length === 0) { showCustomAlert("Please add items to the list!", "Warning"); return; }
+
+      var changeItems = priceChangeItems.filter(function(item) { return !item.PRINT_ONLY; });
+
+      // Only "Already Changed" items: no price change, go straight to barcode print
+      if (changeItems.length === 0) {
+        showPriceBarcodePrompt(priceChangeItems, priceChangeBarcodeQtys);
+        priceChangeItems = [];
+        priceChangeBarcodeQtys = {};
+        renderTable();
+        return;
+      }
+
       var checkboxes = document.querySelectorAll('.store-cb:checked');
       if(checkboxes.length === 0) { showCustomAlert("Please select at least one store!", "Warning"); return; }
-      if(priceChangeItems.length === 0) { showCustomAlert("Please add items to the list!", "Warning"); return; }
 
       var shopList = [];
       checkboxes.forEach(cb => { shopList.push({ "STORE_CODE": cb.value, "TRANSFER": "N" }); });
+
+      var payloadItems = changeItems.map(function(item) {
+        var copy = Object.assign({}, item);
+        delete copy.PRINT_ONLY;
+        return copy;
+      });
 
       var payload = {
         "STORE_CODE": "100010001",
         "EFFECTIVE_DATE": document.getElementById('effectiveDate').value,
         "CATEGORY_WISE_COST_PRICE_CHANGE": false,
         "EFFECT_PRICE_CHANGE_ALL_TRANSECTION": false,
-        "CircularPriceChangeList": priceChangeItems,
+        "CircularPriceChangeList": payloadItems,
         "CircularPriceChangeShopList": shopList,
         "COMPANY_CODE": "10001"
       };
@@ -1848,7 +1922,7 @@
          document.getElementById('applyBtn').disabled = false;
          if(res.success) {
            if (res.applied) {
-             rememberUpdatedBarcodePrices(priceChangeItems);
+             rememberUpdatedBarcodePrices(changeItems);
              showPriceBarcodePrompt(priceChangeItems, priceChangeBarcodeQtys);
            } else {
              showCustomAlert(res.message, "Notice");

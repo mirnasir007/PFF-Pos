@@ -1745,14 +1745,16 @@
            var effectivePrice = (cachedPrice !== null) ? cachedPrice : res.price;
            document.getElementById('currentPrice').value = effectivePrice;
            document.getElementById('newMrp').value = calculateNewMrp(effectivePrice);
-           // Always show "Already Changed" once a product is loaded (price may have been changed elsewhere too)
+           // SKU diye Enter dile shob shomoy "Already Changed" button dekhabe
            document.getElementById('alreadyChangedBtn').classList.remove('d-none');
            currentPriceChangeCpu = Number(res.cpu);
            document.getElementById('newMrp').focus();
         } else {
+           document.getElementById('alreadyChangedBtn').classList.add('d-none');
            showCustomAlert(res.message, "Notice");
         }
       }).catch(function(err) {
+         document.getElementById('alreadyChangedBtn').classList.add('d-none');
          showCustomAlert(err.message, "Error");
       });
     }

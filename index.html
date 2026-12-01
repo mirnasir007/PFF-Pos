@@ -1203,7 +1203,7 @@
     let globalSubCategories = [];
     let pendingPriceBarcodeItems = [];
     const BARCODE_PRICE_CACHE_KEY = "barcodePriceOverrides";
-    const BARCODE_PRICE_CACHE_TTL = 60 * 60 * 1000;
+    const BARCODE_PRICE_CACHE_TTL = 30 * 24 * 60 * 60 * 1000; // 30 days (was 1 hour)
 
     const stockStores = [
       {code: "100010001", name: "PFF PREMIUM_WH"},
@@ -1363,6 +1363,30 @@
         }
       }
       return null;
+    }
+
+    // Returns the price that must be printed on a barcode.
+    // The locally saved new MRP (from a price change) wins over the POS price
+    // until the POS itself returns the same price; then the override is removed.
+    function resolveBarcodePrice(serverPrice, ...codes) {
+      const cached = getCachedBarcodePrice(...codes);
+      const server = Number(serverPrice);
+      if (cached === null) return Number.isFinite(server) ? server : 0;
+
+      if (Number.isFinite(server) && server === cached) {
+        // POS has caught up with the new price, so the override is no longer needed.
+        try {
+          const overrides = JSON.parse(localStorage.getItem(BARCODE_PRICE_CACHE_KEY) || "{}");
+          codes.forEach(code => {
+            const key = String(code || "").trim().toUpperCase();
+            if (key) delete overrides[key];
+          });
+          localStorage.setItem(BARCODE_PRICE_CACHE_KEY, JSON.stringify(overrides));
+        } catch (error) {
+          console.warn("Could not clean cached barcode prices.", error);
+        }
+      }
+      return cached;
     }
 
     function showPriceBarcodePrompt(items, barcodeQtys = {}) {
@@ -1664,6 +1688,7 @@
       }
 
       if (viewId === 'barcodePrintView') {
+        bpRenderTable();
         const bpSkuInput = document.getElementById('bpSkuInput');
         if (bpSkuInput) {
           bpSkuInput.focus();
@@ -2485,11 +2510,11 @@
                     if (!vendorCode) vendorCode = detectedVendor;
                 }
                 let fullBarcode = baseSku + vendorCode;
-                const cachedPrice = getCachedBarcodePrice(skuCode, baseSku, fullBarcode);
-                
+                const finalPrice = resolveBarcodePrice(pData.mrp || 0, skuCode, baseSku, fullBarcode);
+
                 document.getElementById('singleBpBarcode').value = fullBarcode.toUpperCase();
                 document.getElementById('singleBpName').value = pData.name;
-                document.getElementById('singleBpPrice').value = Number(cachedPrice !== null ? cachedPrice : (pData.mrp || 0)).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+                document.getElementById('singleBpPrice').value = Number(finalPrice).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
                 document.getElementById('singleBpQty').value = 1;
                 
                 document.getElementById('singleBpLoader').style.display = 'none';
@@ -3050,13 +3075,13 @@
             
             let fullBarcode = baseSku + vendorCode;
             let finalName = pData.name;
-            const cachedPrice = getCachedBarcodePrice(sku, baseSku, fullBarcode);
-            
+            const finalPrice = resolveBarcodePrice(parseFloat(pData.mrp || 0), sku, baseSku, fullBarcode);
+
             bpPrintList.push({
-                sku: baseSku, 
+                sku: baseSku,
                 fullBarcode: fullBarcode.toUpperCase(),
                 name: finalName,
-                price: cachedPrice !== null ? cachedPrice : parseFloat(pData.mrp || 0),
+                price: finalPrice,
                 qty: qty
             });
             
@@ -3092,7 +3117,16 @@
       skuInput.focus();
     }
 
+    // Re-apply the latest saved price-change MRP to every row already in the list,
+    // so rows added before a price change never print the old price.
+    function bpRefreshPrices() {
+      bpPrintList.forEach(item => {
+        item.price = resolveBarcodePrice(item.price, item.sku, item.fullBarcode);
+      });
+    }
+
     function bpRenderTable() {
+      bpRefreshPrices();
       let tbody = document.getElementById("bpPrintBody");
       tbody.innerHTML = "";
 
@@ -3140,6 +3174,8 @@
 
     function bpGenerateBarcodes() {
         if (bpPrintList.length === 0) return;
+        bpRefreshPrices();
+        bpRenderTable();
         let labels = [];
 
         bpPrintList.forEach(item => {

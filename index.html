@@ -612,7 +612,13 @@
           
           <div class="input-section border shadow-sm">
             <div class="form-group" style="flex: 1.5;">
-              <label>Scan / Enter SKU (Press Enter) *</label>
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px;">
+                <label style="margin: 0;">Scan / Enter SKU (Press Enter) *</label>
+                <div style="display: flex; align-items: center; gap: 4px; white-space: nowrap;">
+                  <input type="checkbox" id="bpShortSku" style="width: 16px; height: 16px; cursor: pointer; margin: 0;">
+                  <label for="bpShortSku" style="margin: 0; cursor: pointer; font-weight: bold; color: #333;">Short</label>
+                </div>
+              </div>
               <input type="text" id="bpSkuInput" autocomplete="off" oninput="this.value = this.value.toUpperCase()">
               <div id="bpSuggestions"></div>
             </div>
@@ -2734,6 +2740,7 @@
             document.getElementById("bpQtyInput").value = 1;
             bpFetchAndAddProduct();
           } else {
+            bpShortenSkuInput();
             document.getElementById("bpQtyInput").focus();
           }
         }
@@ -2747,6 +2754,7 @@
       });
 
       document.getElementById("bpSkuInput").addEventListener("input", function(e) {
+        e.target.dataset.shortened = "false";
         clearTimeout(bpSearchTimeout);
         let val = e.target.value.trim().toUpperCase();
         
@@ -2815,7 +2823,9 @@
               div.className = 'sugg-item';
               div.innerHTML = `<strong>${barcode.toUpperCase()}</strong> - ${name}`;
               div.onclick = function() {
-                document.getElementById("bpSkuInput").value = barcode.toUpperCase();
+                let skuInput = document.getElementById("bpSkuInput");
+                skuInput.value = barcode.toUpperCase();
+                skuInput.dataset.shortened = "true";
                 bpCloseSuggestions();
                 if (document.getElementById("bpAutoAdd").checked) {
                   document.getElementById("bpQtyInput").value = 1;
@@ -2837,9 +2847,22 @@
       if(suggBox) suggBox.style.display = "none";
     }
 
+    function bpShortenSkuInput() {
+      let skuInput = document.getElementById("bpSkuInput");
+      if (!document.getElementById("bpShortSku").checked || skuInput.dataset.shortened === "true") return;
+
+      let sku = skuInput.value.trim().toUpperCase();
+      if (sku.length > 4) {
+        sku = sku.slice(0, -4);
+        skuInput.value = sku;
+      }
+      skuInput.dataset.shortened = "true";
+    }
+
     async function bpFetchAndAddProduct() {
       let skuInput = document.getElementById("bpSkuInput");
       let qtyInput = document.getElementById("bpQtyInput");
+      bpShortenSkuInput();
       let sku = skuInput.value.trim().toUpperCase();
       let qtyVal = qtyInput.value.trim();
       let qty = parseInt(qtyVal);
@@ -2924,6 +2947,7 @@
       
       if (clearData) {
         skuInput.value = "";
+        skuInput.dataset.shortened = "false";
         qtyInput.value = "";
       }
       skuInput.focus();

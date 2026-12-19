@@ -4475,12 +4475,12 @@
                 forwardModal.show();
                 loadAllPendingChallans(); 
             } else {
-                showToast("Failed to receive challan.", "danger");
+                showToast("Failed to receive challan: " + (res.message || "Unknown error"), "danger");
             }
         }).catch(err => {
             btnReceive.disabled = false;
             btnReceive.innerHTML = 'Receive';
-            showToast("Error receiving challan.", "danger");
+            showToast("Error receiving challan: " + (err && err.message ? err.message : err), "danger");
         });
     }
 
@@ -4539,7 +4539,7 @@
                 const successModal = new bootstrap.Modal(document.getElementById('transferSuccessModal'));
                 successModal.show();
             } else {
-                showToast("Transfer failed.", "danger");
+                showToast("Transfer failed: " + (resData.message || "Unknown error"), "danger");
             }
         }).catch(err => {
             btn.disabled = false; btn.innerText = "Send to Store";

@@ -1666,7 +1666,6 @@
              document.getElementById('fullBarcode').value = res.barcode;
              document.getElementById('prodName').value = res.name;
              document.getElementById('currentPrice').value = res.price;
-             document.getElementById('newMrp').value = Math.ceil((Number(res.price) * 1.12) / 50) * 50;
              currentPriceChangeCpu = Number(res.cpu);
              document.getElementById('newMrp').focus();
           } else {
